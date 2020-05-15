@@ -6,13 +6,7 @@ One of the key goals (to avoid bloat, avoid dealing with poorly interoperable fr
 
 Everything else, from the network abstraction, the network dialect, the threading design, the on-disk persistence layer, and the consensus implementation will be written from scratch to serve the needs of Laminar.  The eventual hope is that these components can be spun off as generally-useful upstream dependencies.
 
-# What is an "Event Store"?
-
-Event stores have been a topic of interest in the micro-service space for several years, now.  They are essentially the front-end of a database (the write-ahead log) made into a source of truth.
-
-This means that they have very high performance since they are just writing data in a straight line.  The downside of this being that they require essentially infinite storage space (although there are ways to mitigate and often bound this).
-
-This also means that they are highly versatile since they have no defined data relationship or schema.  The downside of this is that there is no notion of a "read query" which can be sent to one.  Instead, purpose-built databases must be populated by listening to the events which are written into them.  These read-only _projections_ of the event stream are then tailored to a specific use-case and they can be created/destroyed/duplicated without any impact on each other.
+Background:  [What is an "Event Store"?](https://github.com/jmdisher/Laminar/wiki/What-is-an-%22Event-Store%22%3F)
 
 # What does "programmable" mean?
 
