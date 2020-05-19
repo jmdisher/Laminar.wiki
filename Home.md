@@ -13,7 +13,11 @@ Laminar is an experimental programmable event store.
 * [High-level Design (Server)](https://github.com/jmdisher/Laminar/wiki/High-level-Design-(Server))
 * [Top-level Thread Hand-off Design](https://github.com/jmdisher/Laminar/wiki/Top-level-Thread-Hand-off-Design)
 * [Raft Interpretation](https://github.com/jmdisher/Laminar/wiki/Raft-Interpretation)
+
+# Details
+
 * [Peer-to-peer Message Dialect](https://github.com/jmdisher/Laminar/wiki/Peer-to-peer-Message-Dialect)
+* [Cluster Configuration](https://github.com/jmdisher/Laminar/wiki/Cluster-Configuration)
 
 # Further Reading
 
