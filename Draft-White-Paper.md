@@ -52,11 +52,11 @@ This is similarly where the versatility benefit arises:  The message stream must
 
 When you strip away the cryptographic signatures, the transaction batching model (blocks), and the consensus model (often Nakamoto consensus - insert reference), the data structure of a blockchain is similar to that of an event store.  The chain is the source of truth and is purely a list of mutative operations.  In order to determine things like the balance of an account, a projection of the blockchain must be constructed by applying each transaction to a database designed to present that kind of information.  A clear example of this is BitCoin (add reference) which uses the chain to ultimately track the movement of banknotes between users while knowing the balance of an account requires a projection to track the banknotes they currently possess.
 
-![BitCoin](https://raw.githubusercontent.com/wiki/jmdisher/Laminar/white-paper-images/bitcoin.jpg)
+![BitCoin projection](https://raw.githubusercontent.com/wiki/jmdisher/Laminar/white-paper-images/bitcoin.jpg)
 
 Programmable blockchains (such as Ethereum or Aion - insert references) expand upon this by allowing a program (called a "smart contract" - insert reference to Ethereum definition) to be deployed as an account.  When a transaction transfers money or data to that account, the program is invoked to take further action.  This can involve reverting the transaction, changing program state, sending money or data to another account, or generating events which can be observed by off-chain software observing the chain for use in its own high-level projections of the actions taken by the on-chain program.
 
---diagram of programmable invocation
+![Programmable blockchain projection](https://raw.githubusercontent.com/wiki/jmdisher/Laminar/white-paper-images/aion_program.jpg)
 
 Due to the environment of public blockchains (that is, they can be used by anyone), the virtual machines running these programs can't assume that the user is well-behaved and they need to be protected against not just bugs, but also malicious transactions or denial of service attacks.  This means that they have strong requirements around determinism and deterministic execution limiting.  Not only does each node in the network need to agree on what a program did, but also on precisely what execution cost it incurred and whether this cost was over its limit.
 
@@ -110,7 +110,7 @@ In order to keep terms clear, Laminar breaks messages into 2 types.  When a mess
 
 Most messages have a direct mapping from intention to consequence:  TOPIC_CREATE, TOPIC_DESTROY, KEY_PUT, KEY_DELETE.  Only CONFIG_UPDATE does not map to a consequence as it is more of a meta-message, dealing with the cluster and not its data.
 
--- diagram of non-programmable mappings to consequences and meta-impacts
+![Non-programmable intention mappings](https://raw.githubusercontent.com/wiki/jmdisher/Laminar/white-paper-images/default_mappings.jpg)
 
 Non-programmable topics always map any valid intention of this common set directly into the corresponding consequence.  Programmable topics, however, can produce any number of consequences, when invoked  to execute an intention (including zero).  The only consequence types which can be created by a programmable topic are KEY_PUT and KEY_DELETE.
 
@@ -178,6 +178,7 @@ In order to illustrate the utility of Laminar's approach, and try to isolate its
 The simplest AVM program which still results in all paths being hit is one which maps both input intentions directly to their consequence counterparts.  This isolates the pure cost of the added path length for the AVM invocation and some of its overhead without changing behaviour of the system.
 
 --TODO performance chart at different levels of scale
+
 --TODO performance chart comparing this versus native example
 
 
