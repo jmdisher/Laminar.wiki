@@ -1,10 +1,9 @@
-Draft version 2.
+Draft version 3.
 
 Still required:
 
-* Collect performance charts
+* Collect and discuss performance related to the parameter validation case
 * Update all links and references
-* Add more diagrams to clarify each section
 * Collect data for over-network performance tests and describe details of existing performance test apparatus and equipment
 * General improvements to wording and organization
 
@@ -165,7 +164,27 @@ Since the AVM has not been modified to implement the default intention to conseq
 
 ## 5.6 Basic operation performance
 
-TODO:  Collect performance data and graphs.
+To get a basic sense of system write throughput, this graph was collected on version caf3eb6be702ce4b6bb5fb7528e16f3dc58b5909 of Laminar, using the PerfWriteDefault benchmark.
+
+Environment details:
+
+* OpenJDK 1.8.0_252
+* Ubuntu 19.10
+* Linux x86-64 5.3.0-61
+* 8 logical thread system:  i5-8300H CPU @ 2.30GHz
+* 12 GiB RAM
+* Default JVM and heap settings
+* All nodes run on the same machine, connected via loopback TCP device
+
+This test was running 10,000 small PUT operations on each client, waiting until all were sent before waiting for any to commit.  The PUT operations were sent to a non-programmable (default) topic.
+
+![Default PUT performance](https://raw.githubusercontent.com/wiki/jmdisher/Laminar/white-paper-images/perf_default.jpg)
+
+The results are not surprising:
+
+* More clients reduce the total per-message time as this adds more messages to the test and allows more to be considered independently
+* More nodes in the cluster increase the total per-message time and more replications are required for every message
+* Difference between 1 and 3 clients or nodes was greater than the difference between 3 and 5
 
 
 # 6 Case studies and performance
@@ -177,9 +196,17 @@ In order to illustrate the utility of Laminar's approach, and try to isolate its
 
 The simplest AVM program which still results in all paths being hit is one which maps both input intentions directly to their consequence counterparts.  This isolates the pure cost of the added path length for the AVM invocation and some of its overhead without changing behaviour of the system.
 
---TODO performance chart at different levels of scale
+Environment and version used to collect this data is same as (5.6).
 
---TODO performance chart comparing this versus native example
+This test is similar to that, running 10,000 small PUT operations on each client, waiting until all were sent before waiting for any to commit.  The PUT operations were sent to a programmable topic deployed with the `EmulateNormal` validation program.
+
+![Programmable PUT performance](https://raw.githubusercontent.com/wiki/jmdisher/Laminar/white-paper-images/perf_programmable.jpg)
+
+This data has a very similar shape to the one seen in (5.6) but the per-message time is around 3 times higher for the programmable case.
+
+![Programmable versus default PUT comparison](https://raw.githubusercontent.com/wiki/jmdisher/Laminar/white-paper-images/perf_comparison.jpg)
+
+This additional time can be accounted for by the added path length in calling in and out of the AVM for each invocation.  In a real-world deployment, this cost is likely to be further hidden by network latency, etc, so it might be within the realm of acceptability, given the benefit.  Additionally, there are no optimizations in this path so even a simple batching of the AVM invocations would likely show a substantial benefit.  This is discussed in greater detail in (8.2).
 
 
 ## 6.2 Parameter validation
@@ -193,6 +220,7 @@ The AVM program will use a fixed-sized cache of account balances from the most r
 This allows it to validate the transfer requests, inline, with constant memory cost.
 
 --TODO performance chart at different levels of scale
+
 --TODO chart comparing accept/reject with different numbers of clients and different cache sizes
 
 
