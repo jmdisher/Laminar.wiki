@@ -1,11 +1,10 @@
-Draft version 3.
+Draft version 4.
 
 Still required:
 
-* Collect and discuss performance related to the parameter validation case
-* Update all links and references
-* Collect data for over-network performance tests and describe details of existing performance test apparatus and equipment
 * General improvements to wording and organization
+* References
+* Acknowledgements
 
 
 ***
@@ -164,7 +163,7 @@ Since the AVM has not been modified to implement the default intention to conseq
 
 ## 5.6 Basic operation performance
 
-To get a basic sense of system write throughput, this graph was collected on version caf3eb6be702ce4b6bb5fb7528e16f3dc58b5909 of Laminar, using the PerfWriteDefault benchmark.
+To get a basic sense of system write throughput, this graph was collected on version `95997eeef891490da4d754d9772af4278b802b5d` of Laminar, using the `PerfWriteDefault` benchmark.
 
 Environment details:
 
@@ -198,7 +197,7 @@ The simplest AVM program which still results in all paths being hit is one which
 
 Environment and version used to collect this data is same as (5.6).
 
-This test is similar to that, running 10,000 small PUT operations on each client, waiting until all were sent before waiting for any to commit.  The PUT operations were sent to a programmable topic deployed with the `EmulateNormal` validation program.
+This test (`PerfWriteEmulated`) is similar to (5.6), running 10,000 small PUT operations on each client, waiting until all were sent before waiting for any to commit.  The PUT operations were sent to a programmable topic deployed with the `EmulateNormal` validation program.
 
 ![Programmable PUT performance](https://raw.githubusercontent.com/wiki/jmdisher/Laminar/white-paper-images/perf_programmable.jpg)
 
@@ -219,9 +218,17 @@ The AVM program will use a fixed-sized cache of account balances from the most r
 
 This allows it to validate the transfer requests, inline, with constant memory cost.
 
---TODO performance chart at different levels of scale
+This performance break-down uses a similar mechanism to (5.6) and (6.1) but uses the `AccountBalanceValidation` program deployed in the topic.  Details of the performance run can be found in `PerfBalanceValidation` but the short explanation is that the test is configured so that all messages will be a success so this just tests the overhead of doing actual work inside the validation program.
 
---TODO chart comparing accept/reject with different numbers of clients and different cache sizes
+![Balance Validator success performance](https://raw.githubusercontent.com/wiki/jmdisher/Laminar/white-paper-images/perf_validator.jpg)
+
+These numbers are very close to (6.1) despite doing substantially more work.  This supports the explanation that the cost of programmable topics is primarily due to the added path length to call into the AVM, as opposed to the actual execution of the program.
+
+For completeness, some data was collected around the effectiveness of the `AccountBalanceValidation` cache, based on how many concurrent clients are writing to the topic.  This data was collected by modifying the `CLIENT_COUNT` and `CACHE_SIZE` constants in `TestAccountBalanceValidationCluster`.
+
+![Account validation failure rates](https://raw.githubusercontent.com/wiki/jmdisher/Laminar/white-paper-images/validator_failure_rates.jpg)
+
+The graph shows the best/worst/average number of failed attempt 1 of the 7 clients experienced while it tried to perform 12 transfers.  This demonstrates that there is a high transfer retry rate when more clients than the cache can handle are aggressively trying to make transfers.  It implies that such an algorithm should be tuned to use a cache closely aligned with its expectation of concurrent access.
 
 
 # 7 Raft interpretations
