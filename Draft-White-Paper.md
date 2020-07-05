@@ -1,4 +1,4 @@
-Draft version 4.
+Draft version 5.
 
 Still required:
 
@@ -258,24 +258,36 @@ Laminar takes this approach to the next step.  If a follower receives a request 
 Note that the original reason for this was to make specific tests behave in a more predictable way, not directly to improve the leader.
 
 
-# 8 Excluded capabilities
+# 8 Future considerations
 
-Some capabilities common in event stores or features exposed by AVM are not implemented or enabled in Laminar.  These features are useful but were removed from scope since they weren't required to demonstrate Laminar's core thesis.
+The key goal of the Laminar project was only to demonstrate its core elements:  Event store, high-availability distributed system, and programmable topics.
+
+As a result, many useful features and potential optimization opportunities have been skipped as being out of scope.  In this section, we point out some of this low-hanging fruit, as well as more exotic features, for possible future development or consideration.
 
 
 ## 8.1 Log compaction
 
 The data stored within an event store is the list of mutative operations issued against it, during its lifetime, not a specific projection of these operations.  This means that its data requirements grow with each intention submitted.  As a consequence, over time, disk requirements and the time to synchronize a new node to the cluster will grow unbounded.
 
-There are some common ways to address this problem, collectively referred to as log compaction.  These may be as heavy-weight as a periodic snapshot of the system's observable data or as subtle as incremental log prefix compaction.  In any case, the approach is the same:  Remove operations which have been shadowed by later operations.
+There are some common ways to address this problem, collectively referred to as log compaction.  These may be as heavy-weight as a periodic snapshot of the system's observable data or as subtle as incremental log segment compaction.  In any case, the approach is the same:  Remove operations which have been shadowed by later operations.
 
 ![Snapshot versus compaction](https://raw.githubusercontent.com/wiki/jmdisher/Laminar/white-paper-images/snapshot_versus_compaction.jpg)
 
-A general concern with log compaction is that it does slightly limit the interpretation of the data.  For example, if there are 10 writes to the same key, a compactor will eliminate the first 9, since the 10th shadows their values.  This would invalidate a projection built on counting the number of times a value was changed.  Due to factors such as this, compaction is typically a highly configurable feature.
+A general concern with log compaction is that it does slightly limit the interpretation options of the data.  For example, if there are 10 writes to the same key, a compactor will eliminate the first 9, since the 10th shadows their values.  This would invalidate a projection built on counting the number of times a value was changed.  Due to factors such as this, compaction is typically a highly configurable feature.
 
-In Laminar, compaction is further complicated by the AVM object graph.  It is a partial projection of all intentions executed in a topic so any attempt to compact away those intentions could change the graph which would be built on a new node replaying only the compacted log.  In order for this to be safe, the object graph snapshot would need to be synchronized where intentions were compacted previously.
+In Laminar, compaction is further complicated by the AVM object graph.  It is a partial projection of all intentions executed in a topic so any attempt to compact away those intentions could change the graph which would be built on a new node replaying only the compacted log.  In order for this to be safe, the object graph snapshot would need to be synchronized in cases where prior intentions had been compacted.
 
-Due to these complexities, and the fact that none of Laminar's key metrics or functional requirements are related to disk space or synchronization time, this feature has been removed from scope.  That said, it is still possible within this design, only requiring the introduction of graph state synchronization.
+When considering implementing such a feature in Laminar, the first point to realize is that there are 3 types of data which must be considered:  (1) intention log, (2) consequence logs, (3) AVM object graph snapshots.
+
+The easiest one of these is the consequence log.  It can be compacted by deleting shadowed values without any change to the rest of the system or any communication across the cluster.  It does, however, require configuration, potentially per-topic as to not restrict other kinds of interpretation of the data, if that is its intent (as described above).  Further, some consideration is required for the reality that different nodes will disagree on the compaction end-point.  All nodes will define the same key-value projection, but they may do it in a different number of steps.  Since Laminar can't know when this data loss is acceptable, it would need to be a configuration option (provided during topic creation).
+
+AVM object graph snapshots are already fairly simple, since the AVM already produces them and Laminar stores them for restart.  The only special consideration required here is to ensure that intention compaction never ends after the last snapshot of an AVM program.  Additionally, a new message for the peer-to-peer communication would need to be added for synchronizing this state, since the compacted intention log would no longer be equivalent as it may delete shadowed intentions which made a meaningful state transition in the AVM program.
+
+![Compacted state impact on programs](https://raw.githubusercontent.com/wiki/jmdisher/Laminar/white-paper-images/compaction_state_impact.jpg)
+
+The intention stream is the most difficult, only because it needs to take the other streams into consideration.  An intention cannot be deleted if the latest AVM graph snapshot for its topic predates it or if a topic generated from it has not been compacted.  These per-topic restrictions may still be ok as the compaction can proceed around these "pinned" intentions but it does still represent a restriction which must be honoured.
+
+All of these are solvable problems, so long as the per-topic splitting exists as it does (where an intention can only change one topic, never more than one).  The only part of this which represents a new design concept is that AVM graph snapshots would need to be added to synchronization in cases where compaction may have impacted them.
 
 
 ## 8.2 Concurrent execution
@@ -286,41 +298,10 @@ Laminar currently executes each intention sequentially, so this capability of AV
 
 ![Commit offset changes](https://raw.githubusercontent.com/wiki/jmdisher/Laminar/white-paper-images/commit_offset_decision.jpg)
 
-Such a capability could be added in the future, but deeper modifications of the AVM were considered unnecessary for demonstrating Laminar's core functionality, so this was moved out of scope.
+Enabling concurrent execution would require modifying the AVM to handle the non-programmable intention execution case, internally.  This change would not be too complicated.  However, the improvement which would be realized in doing this is likely not large since the restrictions on AVM execution already keep these individual calls very fast and its object graph is currently always in-memory.  The main benefit would be in amortizing the cost of calling into the AVM across the entire list of intentions, as opposed to incurring it for each one.
 
 
-# 9 Future considerations
-
-The key goal of the Laminar project was only to demonstrate its core elements:  Event store, high-availability distributed system, and programmable topics.
-
-As a result, many useful features and potential optimization opportunities have been skipped as being out of scope.  In this section, we point out some of this low-hanging fruit, as well as more exotic features, for possible future development or consideration.
-
-
-## 9.1 Log compaction
-
-As mentioned in (8.1), log compaction is not currently supported.  However, this could be supported within the current design.
-
-The first point to realize is that there are 3 types of data which factor into this decision:  (1) intention log, (2) consequence logs, (3) AVM object graph snapshots.
-
-The easiest one of these is the consequence log.  It can be compacted by deleting shadowed values without any change to the rest of the system or any communication across the cluster.  It does, however, require configuration, potentially per-topic.  This is because interpreting the data will be limited after compaction, as described in (8.1).  Further, some consideration is required for the reality that different nodes will disagree on the compaction end-point.  All nodes will define the same key-value projection, but they may do it in a different number of steps.  Since Laminar can't know when this data loss is acceptable, it would need to be a configuration option (probably provided when the topic is created).
-
-AVM object graph snapshots are already fairly simple, since the AVM already produces them and Laminar stores them for restart, later on.  The only special consideration required here is to ensure that intention compaction never ends after the last snapshot of an AVM program, if these snapshots were saved less often.  Additionally, a new message for the peer-to-peer communication would need to be added for synchronizing this state, since the compacted intention log would no longer be equivalent as it may delete shadowed intentions which made a meaningful state transition in the AVM program.
-
-![Compacted state impact on programs](https://raw.githubusercontent.com/wiki/jmdisher/Laminar/white-paper-images/compaction_state_impact.jpg)
-
-The intention stream is the most difficult, only because it needs to take the other streams into consideration.  An intention cannot be deleted if the latest AVM graph snapshot for its topic predates it or if a topic generated from it has not been compacted.  These per-topic restrictions may still be ok as the compaction can proceed around these "pinned" intentions but it does still represent a restriction which must be honoured.
-
-All of these are solvable problems, so long as the per-topic splitting exists as it does (where an intention can only change one topic, not more than one).  The only part of this which represents a new design concept is that AVM graph snapshots would need to be added to synchronization in cases where compaction may have impacted them.
-
-
-## 9.2 Concurrent execution
-
-As mentioned in (8.2), AVM does support concurrent execution of multiple transactions but this was disabled in Laminar.  Given that Laminar's commit decisions are not strictly lock-step, it would be possible to dispatch the entire list of now-commitable intentions to the AVM at the same time.
-
-This would require modifying the AVM to handle the non-programmable intention execution case, internally.  This change would not be too complicated.  However, the improvement which would be realized in doing this is likely not large since the restrictions on AVM execution already keep these individual calls very fast and its object graph is currently always in-memory.  The main benefit would be in amortizing the cost of calling into the AVM across the entire list of intentions, as opposed to incurring it for each one.
-
-
-## 9.3 Unbounded programmable storage
+## 8.3 Unbounded programmable storage
 
 AVM currently limits the size of the object graphs of its programs, as part of its execution limiting mechanism (originally used for denial-of-service protection on a public blockchain).  Additionally, it does include some experimental support for loading the object graph lazily, not requiring the entire graph to be read or written at once for each invocation.
 
@@ -329,28 +310,28 @@ This restriction could theoretically be lifted, in Laminar, and the lazy graph l
 While this is an interesting possibility, it would require substantial changes to the AVM, Laminar's data model, and would further complicate the log compaction rules from (9.1) so it is unlikely to be worth exploring unless Laminar's target domain were greatly expanded.
 
 
-## 9.4 Cross-topic invocations
+## 8.4 Cross-topic invocations
 
 AVM normally supports 1 program calling another or even calling itself through a re-entrant transaction, but Laminar disabled these features.
 
 Enabling this functionality would be possible and would allow for some useful features, such as cross-topic atomic intentions.  However, this would change the per-topic level of decision-making used by most of the existing system and would heavily restrict log compaction decisions (see 9.1) as the entire system would need to be viewed as globally in-order and fully coherent whereas these rules are currently only applied per-topic.  It would potentially preclude (9.3) as allowing this kind of re-entrant transaction behaviour dramatically complicates object graph storage management.
 
 
-## 9.5 Batching data transfer
+## 8.5 Batching data transfer
 
 Messages going between servers in Laminar's peer-to-peer layer are currently sent in a very lock-step fashion in order to make cluster state easier to verify and keep memory usage provably low.  Allowing greater buffering and out-of-order data transmission and acknowledgement would dramatically improve the throughput of the cluster.
 
 This change could be implemented without much difficulty and would likely yield substantial performance gains for busy clusters on high-latency networks.
 
 
-## 9.6 Background execution in AVM
+## 8.6 Background execution in AVM
 
 Intention execution is currently done on the main thread, meaning that AVM invocation is also done on the main thread, blocking it for execution completion.
 
 It would be possible to manage all of this execution on a background thread (or change the AVM's thread hand-off mechanism to interact with Laminar's model natively), allowing the main thread to be more responsive for scheduling network and disk operations while expensive executions run.  This is unlikely to provide a substantial benefit unless also combined with (9.2).
 
 
-# 10 Conclusion
+# 9 Conclusion
 
 We have demonstrated that it is possible to solve common problems within event store parameter validation by embedding validation programs directly into the execution pipeline.  Further, we have shown that this can also open up other opportunities to solving new problems within this domain via the extensibility provided by such programs.
 
