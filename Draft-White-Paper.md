@@ -37,10 +37,12 @@ Event stores have become popular as message brokers but also "source of truth" d
 In the simplest interpretation, an event store is effectively the same as the write-ahead-log used to simplify durability requirements in most modern databases and data storage systems.  The traditional SQL or NoSQL schema of such a database can be considered a "projection" (that is, an interpretation) of all of the mutative operations ever written to this write-ahead-log.  In a traditional database, these projections are considered the source of truth, hence the log can be ephemeral.
 
 ![Traditional DB with write-ahead-log](https://raw.githubusercontent.com/wiki/jmdisher/Laminar/white-paper-images/DB_with_WAL.jpg "Traditional DB with write-ahead-log")
+*Figure 1: Tranditional database with write-ahead-log*
 
 In an event store, there is no explicit projection or schema, meaning that the write-ahead-log is the source of truth, and must be long-lived.  Individual applications or business processes define their own projections and build them from the event store's log by consuming this stream of historical data.
 
 ![Event store with 2 projections](https://raw.githubusercontent.com/wiki/jmdisher/Laminar/white-paper-images/event_store_with_2_projections.jpg "Event store with 2 projections")
+*Figure 2: Event store with 2 projections*
 
 Scalability is primarily due to the simplicity of the abstraction provided:  A linear log of messages.  The lack of needing to impose any constraints or ensure any complex relationships are maintained means that such a system is theoretically only limited by how quickly the hardware can write bytes in a straight line, which is the best-case scenario for any data storage system or medium.  This scalability is further enhanced by not providing any kind of interpretation of the data for reading.  The messages can only be written in-order and read in-order.
 
@@ -52,10 +54,12 @@ This is similarly where the versatility benefit arises:  The message stream must
 When you strip away the cryptographic signatures, the transaction batching model (blocks), and the consensus model (often Nakamoto consensus [2]), the data structure of a blockchain is similar to that of an event store.  The chain is the source of truth and is purely a list of mutative operations.  In order to determine things like the balance of an account, a projection of the blockchain must be constructed by applying each transaction to a database designed to present that kind of information.  A clear example of this is BitCoin [2] which uses the chain to ultimately track the movement of banknotes between users while knowing the balance of an account requires a projection to track the banknotes they currently possess.
 
 ![BitCoin projection](https://raw.githubusercontent.com/wiki/jmdisher/Laminar/white-paper-images/bitcoin.jpg "BitCoin projection")
+*Figure 3: BitCoin projection*
 
 Programmable blockchains (such as Ethereum [3] or Aion [4]) expand upon this by allowing a program (called a "smart contract" [5]) to be deployed as an account.  When a transaction transfers money or data to that account, the program is invoked to take further action.  This can involve reverting the transaction, changing program state, sending money or data to another account, or generating events which can be observed by off-chain software observing the chain for use in its own high-level projections of the actions taken by the on-chain program.
 
 ![Programmable blockchain projection](https://raw.githubusercontent.com/wiki/jmdisher/Laminar/white-paper-images/aion_program.jpg "Programmable blockchain projection")
+*Figure 4: Programmable blockchain projection*
 
 Due to the environment of public blockchains (that is, they can be used by anyone), the virtual machines running these programs can't assume that the user is well-behaved and they need to be protected against not just bugs, but also malicious transactions or denial of service attacks.  This means that they have strong requirements around determinism and deterministic execution limiting.  Not only does each node in the network need to agree on what a program did, but also on precisely what execution cost it incurred and whether this cost was over its limit.
 
@@ -67,10 +71,12 @@ Generally, the state of these programs is represented as entries in a key-value 
 The advantages of an event store's simplicity come with a downside, as well.  Since the event store has no schema, it can't impose any rules or validation, internally.  This means that the application must do this, itself.  However, since the point in the stream being written is always further ahead than where it is being read (arbitrarily far ahead, in fact), the application performing the write doesn't have enough information to know if the write will be valid when committed after any other in-flight messages.  There is no point in the system which both has the ability to make a decision and all the information required to make said decision.
 
 ![Double-spend appearing in event store stream](https://raw.githubusercontent.com/wiki/jmdisher/Laminar/white-paper-images/double-spend_event_store.jpg "Double-spend appearing in event store stream")
+*Figure 5: Double-spend appearing in event store stream*
 
 A popular solution to this problem is stream processing.  In this approach, the stream is split into input and output streams, while an agent is put between them.  This agent executes outside the event store.  This means it has a great deal of freedom in terms of how it can transform or reject messages appearing in the input stream before writing them to the output stream.
 
 ![Filtering the double-spend with event processing](https://raw.githubusercontent.com/wiki/jmdisher/Laminar/white-paper-images/stream_processing.jpg "Filtering the double-spend with event processing")
+*Figure 6: Filtering the double-spend with event processing*
 
 While this approach does work, it does introduce additional costs.  First of all, it now requires the agent to run somewhere, increasing hardware used and adding infrastructure management burden.  Secondly, the message path now goes into a stream, is read from a stream, and is written back into a stream before it can be read by the real application, increasing observed write-to-read message latency.  Thirdly, the unrestricted nature of what this agent can do means that it may introduce the same kind of database bottleneck the system was trying to solve in the first place, as it needs to address the increasing complexity of constraints imposed by use-cases.
 
@@ -80,6 +86,7 @@ While this approach does work, it does introduce additional costs.  First of all
 We introduce Laminar as a self-contained solution to this problem.  It has the same simple data model of an event store while using the program embedding approach of a programmable blockchain to implement these checks, inline.
 
 ![Laminar programmable validator design](https://raw.githubusercontent.com/wiki/jmdisher/Laminar/white-paper-images/laminar_design.jpg "Laminar programmable validator design")
+*Figure 7: Laminar programmable validator design*
 
 Laminar is a distributed state machine, in order to maintain high-availbility.  It uses Raft consensus [7] to acheive this, where the messages passing through the event stream are first-class elements of maintaining consensus.  Raft is an algorithm which allows multiple servers in a distributed to maintain a consistent state across all of them.  Laminar's interpretation of Raft is explained in greater detail in section (7).
 
@@ -88,6 +95,7 @@ The message dialect is restricted to only key-value PUT and DELETE messages, all
 Clients connecting to the cluster each have a specific usage:  Mutative clients send messages into the stream while read-only listeners listen to topics for committed messages.
 
 ![Message flow through Laminar cluster](https://raw.githubusercontent.com/wiki/jmdisher/Laminar/white-paper-images/laminar_cluster.jpg "Message flow through Laminar cluster")
+*Figure 8: Message flow through Laminar cluster*
 
 Nodes making up the server side of the cluster communicate with each other bi-directionally, with new data only flowing from the mutative clients, to the leader, to the followers, as Raft defines.  The reverse path is only used for acknowledgements or starting a new election to change the leader.
 
@@ -124,6 +132,7 @@ Most messages have a direct mapping from intention to consequence:
 * only `CONFIG_UPDATE` does not map to a consequence as it is more of a meta-message, dealing with the cluster and not its data
 
 ![Non-programmable intention mappings](https://raw.githubusercontent.com/wiki/jmdisher/Laminar/white-paper-images/default_mappings.jpg "Non-programmable intention mappings")
+*Figure 9: Non-programmable intention mappings*
 
 Non-programmable topics always map any valid intention of this common set directly into the corresponding consequence.  Programmable topics, however, can produce any number of consequences, when invoked  to execute an intention (including zero).  The only consequence types which can be created by a programmable topic are KEY_PUT and KEY_DELETE.
 
@@ -142,6 +151,7 @@ The client can send messages and wait for the message to be received by the lead
 If the client is disconnected, it will attempt a reconnect to the cluster until it finds the leader.  It will then ask for the commit state of any messages it didn't see commit when previously connected.  For this reason, each message the client sends is given a per-client nonce so that it can be checked against the new leader's state, as to not re-send the same message.  Note that the server will consult its intention log for this information so there is no special client-tracking on the cluster and any client can reconnect after any amount of downtime.  This also means that messages are only received by the cluster once, no matter if there is a network interruption or a new leader, as the nonce check will avoid re-sending already-received messages.
 
 ![Mutative client reconnect](https://raw.githubusercontent.com/wiki/jmdisher/Laminar/white-paper-images/reconnect_logic.jpg "Mutative client reconnect")
+*Figure 10: Mutative client reconnect*
 
 
 ## 5.4 Read-only listeners
@@ -170,6 +180,7 @@ Specifically, this means that `Blockchain.getData()` returns the key of the `KEY
 A `TOPIC_CREATE` message containing an AVM program will invoke the static initializer routine of the program, along with any additional initialization data sent.  If this invocation is successful, the `TOPIC_CREATE` consequence, followed by any other consequences generated by the initialization routine, will be committed to the topic's consequence stream.  If there is an error in the invocation, the `TOPIC_CREATE` will commit as error, resulting in no consequences being generated.  `TOPIC_DELETE` intentions do not invoke the AVM program.
 
 ![Flow chart of intention to consequence](https://raw.githubusercontent.com/wiki/jmdisher/Laminar/white-paper-images/intention_lifecycle.jpg "Flow chart of intention to consequence")
+*Figure 11: Flow chart of intention to consequence*
 
 The invocation can also fail due to generating too many consequences, running for too long, or using too much memory.  All program state is maintained in the program's object graph.  That is, the set of classes defined by the contract, objects reachable from these classes, and any variables within these classes or objects.  As this counts as used memory, a contract will fail if it tries to keep too large an object graph alive and reachable.
 
@@ -194,6 +205,7 @@ Environment details:
 This test was running 10,000 small PUT operations on each client, waiting until all were sent before waiting for any to commit.  The PUT operations were sent to a non-programmable (default) topic.
 
 ![Default PUT performance](https://raw.githubusercontent.com/wiki/jmdisher/Laminar/white-paper-images/perf_default.jpg "Default PUT performance")
+*Figure 12: Default PUT performance*
 
 The results are not surprising:
 
@@ -216,10 +228,12 @@ Environment and version used to collect this data is same as (5.6).
 This test (`PerfWriteEmulated`) is similar to (5.6), running 10,000 small PUT operations on each client, waiting until all were sent before waiting for any to commit.  The PUT operations were sent to a programmable topic deployed with the `EmulateNormal` validation program.
 
 ![Programmable PUT performance](https://raw.githubusercontent.com/wiki/jmdisher/Laminar/white-paper-images/perf_programmable.jpg "Programmable PUT performance")
+*Figure 13: Programmable PUT performance*
 
 This data has a very similar shape to the one seen in (5.6) but the per-message time is around 3 times higher for the programmable case.
 
 ![Programmable versus default PUT comparison](https://raw.githubusercontent.com/wiki/jmdisher/Laminar/white-paper-images/perf_comparison.jpg "Programmable versus default PUT comparison")
+*Figure 14: Programmable versus default PUT comparison*
 
 This additional time can be accounted for by the added path length in calling in and out of the AVM for each invocation.  In a real-world deployment, this cost is likely to be further hidden by network latency, etc, so it might be within the realm of acceptability, given the benefit.  Additionally, there are no optimizations in this path so even a simple batching of the AVM invocations would likely show a substantial benefit.  This is discussed in greater detail in (8.2).
 
@@ -237,12 +251,14 @@ This allows it to validate the transfer requests, inline, with constant memory c
 This performance break-down uses a similar mechanism to (5.6) and (6.1) but uses the `AccountBalanceValidation` program deployed in the topic.  Details of the performance run can be found in `PerfBalanceValidation` but the short explanation is that the test is configured so that all messages will be a success so this just tests the overhead of doing actual work inside the validation program.
 
 ![Balance Validator success performance](https://raw.githubusercontent.com/wiki/jmdisher/Laminar/white-paper-images/perf_validator.jpg "Balance Validator success performance")
+*Figure 15: Balance Validator success performance*
 
 These numbers are very close to (6.1) despite doing substantially more work.  This supports the explanation that the cost of programmable topics is primarily due to the added path length to call into the AVM, as opposed to the actual execution of the program.
 
 For completeness, some data was collected around the effectiveness of the `AccountBalanceValidation` cache, based on how many concurrent clients are writing to the topic.  This data was collected by modifying the `CLIENT_COUNT` and `CACHE_SIZE` constants in `TestAccountBalanceValidationCluster`.
 
 ![Account validation failure rates](https://raw.githubusercontent.com/wiki/jmdisher/Laminar/white-paper-images/validator_failure_rates.jpg "Account validation failure rates")
+*Figure 16: Account validation failure rates*
 
 The graph shows the best/worst/average number of failed attempt 1 of the 7 clients experienced while it tried to perform 12 transfers.  This demonstrates that there is a high transfer retry rate when more clients than the cache can handle are aggressively trying to make transfers.  It implies that such an algorithm should be tuned to use a cache closely aligned with its expectation of concurrent access.
 
@@ -270,6 +286,7 @@ The Raft paper doesn't explicitly state what a follower node should do when it r
 Laminar takes this approach to the next step.  If a follower receives a request for votes from an inferior candidate (that is, the receiver believes it would be a better leader), then it becomes a candidate in the term after the request.  This means that a new election rarely elects a sub-optimal node as leader, avoiding the need to resend as many intentions.
 
 ![Election challenger](https://raw.githubusercontent.com/wiki/jmdisher/Laminar/white-paper-images/election_challenger.jpg "Election challenger")
+*Figure 17: Election challenger*
 
 Note that the original reason for this was to make specific tests behave in a more predictable way, not directly to improve the leader.
 
@@ -288,6 +305,7 @@ The data stored within an event store is the list of mutative operations issued 
 There are some common ways to address this problem, collectively referred to as log compaction.  These may be as heavy-weight as a periodic snapshot of the system's observable data or as subtle as incremental log segment compaction.  In any case, the approach is the same:  Remove operations which have been shadowed by later operations.
 
 ![Snapshot versus compaction](https://raw.githubusercontent.com/wiki/jmdisher/Laminar/white-paper-images/snapshot_versus_compaction.jpg "Snapshot versus compaction")
+*Figure 18: Snapshot versus compaction*
 
 A general concern with log compaction is that it does slightly limit the interpretation options of the data.  For example, if there are 10 writes to the same key, a compactor will eliminate the first 9, since the 10th shadows their values.  This would invalidate a projection built on counting the number of times a value was changed.  Due to factors such as this, compaction is typically a highly configurable feature.
 
@@ -304,6 +322,7 @@ The easiest one of these is the consequence log.  It can be compacted by deletin
 AVM object graph snapshots are already fairly simple, since the AVM already produces them and Laminar stores them for restart.  The only special consideration required here is to ensure that intention compaction never ends after the last snapshot of an AVM program.  Additionally, a new message for the peer-to-peer communication would need to be added for synchronizing this state, since the compacted intention log would no longer be equivalent as it may delete shadowed intentions which made a meaningful state transition in the AVM program.
 
 ![Compacted state impact on programs](https://raw.githubusercontent.com/wiki/jmdisher/Laminar/white-paper-images/compaction_state_impact.jpg "Compacted state impact on programs")
+*Figure 19: Compacted state impact on programs*
 
 The intention stream is the most difficult, only because it needs to take the other streams into consideration.  An intention cannot be deleted if the latest AVM graph snapshot for its topic predates it or if a topic generated from it has not been compacted.  These per-topic restrictions may still be ok as the compaction can proceed around these "pinned" intentions but it does still represent a restriction which must be honoured.
 
@@ -317,6 +336,7 @@ AVM is normally capable of executing transactions concurrently.  It does this us
 Laminar currently executes each intention sequentially, so this capability of AVM cannot be used and its thread count is set to 1.  Enabling this would be possible, however, since the decision to execute an intention is not typically just for 1 at a time, but for all intentions prior to a certain intention offset.  This wasn't done as it would require modifying the AVM to implement Laminar's non-programmable topic intention execution logic.
 
 ![Commit offset changes](https://raw.githubusercontent.com/wiki/jmdisher/Laminar/white-paper-images/commit_offset_decision.jpg "Commit offset changes")
+*Figure 20: Commit offset changes*
 
 Enabling concurrent execution would require modifying the AVM to handle the non-programmable intention execution case, internally.  This change would not be too complicated.  However, the improvement which would be realized in doing this is likely not large since the restrictions on AVM execution already keep these individual calls very fast and its object graph is currently always in-memory.  The main benefit would be in amortizing the cost of calling into the AVM across the entire list of intentions, as opposed to incurring it for each one.
 
