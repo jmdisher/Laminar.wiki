@@ -94,7 +94,15 @@ Nodes making up the server side of the cluster communicate with each other bi-di
 
 ## 5.1 Message dialect and topics
 
-Clients send mutative messages to the leader.  These mutative operations are limited to:  CONFIG_UPDATE, TOPIC_CREATE, TOPIC_DESTROY, KEY_PUT, KEY_DELETE.  The client is able to find out if the message it sent was committed as being valid or invalid (an example of an invalid message is a KEY_PUT sent to a topic which doesn't exist).  There is also an error return state but that is only used in the case of programmable topics.
+Clients send mutative messages to the leader.  These mutative operations are limited to:
+
+* `CONFIG_UPDATE`
+* `TOPIC_CREATE`
+* `TOPIC_DESTROY`
+* `KEY_PUT`
+* `KEY_DELETE`
+
+The client is able to find out if the message it sent was committed as being valid or invalid (an example of an invalid message is a KEY_PUT sent to a topic which doesn't exist).  There is also an error return state but that is only used in the case of programmable topics.
 
 TOPIC_CREATE is of special importance as an AVM program and its deployment arguments can be sent as parameters to this message.  If the program is valid and its deployment routine ran successfully, then the topic is created as programmable.  If no such arguments are sent, the topic is created as non-programmable.
 
@@ -107,7 +115,13 @@ Given that topics are explicitly created and destroyed by clients, it is possibl
 
 In order to keep terms clear, Laminar breaks messages into 2 types.  When a message first arrives from a client, it is put into global order as an intention.  After it has been executed, it is committed with a per-topic offset as a consequence.  Intentions are the only messages which are passed between nodes in the cluster.  Consequences are what read-only listeners receive.
 
-Most messages have a direct mapping from intention to consequence:  TOPIC_CREATE, TOPIC_DESTROY, KEY_PUT, KEY_DELETE.  Only CONFIG_UPDATE does not map to a consequence as it is more of a meta-message, dealing with the cluster and not its data.
+Most messages have a direct mapping from intention to consequence:
+
+* `TOPIC_CREATE`
+* `TOPIC_DESTROY`
+* `KEY_PUT`
+* `KEY_DELETE`
+* only `CONFIG_UPDATE` does not map to a consequence as it is more of a meta-message, dealing with the cluster and not its data
 
 ![Non-programmable intention mappings](https://raw.githubusercontent.com/wiki/jmdisher/Laminar/white-paper-images/default_mappings.jpg "Non-programmable intention mappings")
 
@@ -174,6 +188,7 @@ Environment details:
 * 8 logical thread system:  i5-8300H CPU @ 2.30GHz
 * 12 GiB RAM
 * Default JVM and heap settings
+* Storage on tmpfs
 * All nodes run on the same machine, connected via loopback TCP device
 
 This test was running 10,000 small PUT operations on each client, waiting until all were sent before waiting for any to commit.  The PUT operations were sent to a non-programmable (default) topic.
@@ -278,7 +293,11 @@ A general concern with log compaction is that it does slightly limit the interpr
 
 In Laminar, compaction is further complicated by the AVM object graph.  It is a partial projection of all intentions executed in a topic so any attempt to compact away those intentions could change the graph which would be built on a new node replaying only the compacted log.  In order for this to be safe, the object graph snapshot would need to be synchronized in cases where prior intentions had been compacted.
 
-When considering implementing such a feature in Laminar, the first point to realize is that there are 3 types of data which must be considered:  (1) intention log, (2) consequence logs, (3) AVM object graph snapshots.
+When considering implementing such a feature in Laminar, the first point to realize is that there are 3 types of data which must be considered:
+
+1. intention log
+1. consequence logs
+1. AVM object graph snapshots.
 
 The easiest one of these is the consequence log.  It can be compacted by deleting shadowed values without any change to the rest of the system or any communication across the cluster.  It does, however, require configuration, potentially per-topic as to not restrict other kinds of interpretation of the data, if that is its intent (as described above).  Further, some consideration is required for the reality that different nodes will disagree on the compaction end-point.  All nodes will define the same key-value projection, but they may do it in a different number of steps.  Since Laminar can't know when this data loss is acceptable, it would need to be a configuration option (provided during topic creation).
 
@@ -345,14 +364,15 @@ The performance cost in doing so was also discussed and some ideas have been pro
 
 [1] Apache Kafka Streams documentation.  https://kafka.apache.org/documentation/streams/
 
-[2] NAKAMOTO, S.  Bitcoin: A Peer-to-Peer Electronic Cash System.  https://bitcoin.org/bitcoin.pdf
+[2] S. Nakamoto.  Bitcoin: A Peer-to-Peer Electronic Cash System.  https://bitcoin.org/bitcoin.pdf
 
-[3] BUTERIN, V.  A Next-Generation Smart Contract and Decentralized Application Platform.  https://ethereum.org/en/whitepaper/, 2013
+[3] V. Buterin.  A Next-Generation Smart Contract and Decentralized Application Platform.  https://ethereum.org/en/whitepaper/, 2013
 
-[4] SPOKE, M. et al.  Aion:  The third-generation blockchain network.  https://whitepaperdatabase.com/aion-aion-whitepaper/, 2017
+[4] M. Spoke et al.  Aion:  The third-generation blockchain network.  https://whitepaperdatabase.com/aion-aion-whitepaper/, 2017
 
 [5] Smart Contracts.  https://ethereum.org/en/learn/#smart-contracts
 
 [6] Hybrid Storage.  https://developer.theoan.com/docs/custom-kits/fundamentals/writing-contracts/hybrid-storage
 
-[7] ONGARO, D., AND OUSTERHOUT, J.  In Search of an Understandable Consensus Algorithm (Extended Version).  https://raft.github.io/raft.pdf
+[7] O. Ongaro and J. Ousterhout.  In Search of an Understandable Consensus Algorithm (Extended Version).  https://raft.github.io/raft.pdf
+
