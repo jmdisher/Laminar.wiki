@@ -1,9 +1,8 @@
-Draft version 6.
+Draft version 7.
 
 Still required:
 
 * General improvements to wording and organization
-* Verify reference format
 * Verify structure/style publication requirements
 * Acknowledgements
 
@@ -16,18 +15,20 @@ Combining event stores and programmable blockchains to create high-performance, 
 
 # Abstract
 
-Laminar is an event store which allows input validation and state-holding programs to be embedded directly into its data processing pipeline.  This allows inline solutions to input validation problems such as balance transfers (where a balance cannot be negative) and enables features such as atomic counters and resource reservation, which are normally not directly solvable within event stores due to the asynchronous nature of read and write data paths.  At its lowest level, Laminar maintains a very simple and high-performance data store as a linear log and operates as a high-availability cluster via an implementation of Raft consensus.  Embedded programmatic functionality is supported via the Aion Virtual Machine (AVM).
+Laminar is an event store which allows input validation and state-holding programs to be embedded directly into its data processing pipeline.  This allows inline solutions to input validation problems such as balance transfers (where a balance cannot be negative) and enables features such as atomic counters and resource reservation, which are normally not directly solvable within event stores due to the asynchronous nature of read and write data paths.  At its lowest level, Laminar maintains a very simple and high-performance data store as a linear log and operates as a high-availability cluster via an implementation of Raft consensus.  Embedded programmatic functionality is supported via the Aion Virtual Machine (AVM), ensuring determinism and resource limiting.
 
 
 # 1 Introduction
 
-Event stores have been growing in popularity as a source of truth for many large-scale micro-service ecosystems for the past several years.  This is primarily due to their scalability and versatility.  These advantages primarily originate from a lack of formal schema and fundamentally from the decoupling of reading and writing operations.  The downside of these 2 considerations is that data relationship integrity and logical constraints, which have allowed application invariants and business logic rules to be enforced at the data storage level, must now be implemented by the applications.  Further, these problems must now be solved when a writer hasn't read the most up-to-date state of the system, making this problem exceptionally difficult.
+Event stores have been growing in popularity as a source of truth for many large-scale micro-service ecosystems for the past several years.  This is primarily due to their scalability and versatility.  These advantages primarily originate from a lack of formal schema and fundamentally from the decoupling of reading and writing operations.  The downside of these 2 considerations is that data relationship integrity and logical constraints, which have allowed application invariants and business logic rules to be enforced at the data storage level, must now be implemented by the applications.  Further, these problems must now be solved in this asynchronous environment where a writer hasn't read the most up-to-date state of the system, making this problem exceptionally difficult.
 
-These problems can be solved by adding data validation to all readers or by using the event store as only a shadow data store, relying on a traditional SQL store to actually enforce these constraints at the input to a data pipeline but these solutions are sub-optimal.  The most popular approach currently seems to be chaining together event stores or event store data streams with a validating agent between them, often called "Stream Processing" [1].  To simplify, this approach splits the data flow into 2 sequential streams:  pre-validation and post-validation.  Between these, an external agent can be embedded to apply business logic to inputs or keeping a simple projection of what data has passed through it, in order to validate constraints on incoming data or otherwise transform them.  While this does solve the problem, it does introduce extra hardware requirements, introduces a bottleneck, and increases the latency between when a write is made and when the corresponding read is available.
+In order to create a more concrete understanding of the implications of solving these problems at an application level, we introduce some examples:
 
-Laminar solves the same problem by allowing programs to be embedded directly into the event store pipeline.  This way, all servers in the cluster can execute this validation logic on any incoming events, at the point where they are to be committed, with no exernal resources or context.
+**Example 1**:  Assigning an incrementing counter to a new data element.  While a somewhat contrived example, it succinctly demonstrates the difficulty with the asynchronous nature of event stores.  A common idiom within traditional SQL stores is an autoincrementing counter.  Emulating this within an event store is exceptionally difficult since the agent writing a new event data element may not have yet observed all writes which have been made to the store.  There is no single point in the system which has a consistent view of the entire data store state.
 
-This paper will explain event stores and programmable blockchains in more depth, as well as expanding upon the difficulties in how to solve this problem and the overhead imposed by stream processing.  Details of the Laminar design will be discussed as well as the approach and performance implications of these embedded programs.  Finally, details of Laminar's interpretation of Raft consensus, some capabilities of Raft and AVM which are not used, as well as future possibilities will be discussed.
+**Example 2**:  Transfering a balance between 2 accounts subject to the constraint that no account balance can ever be negative.  This example is a simple, yet real-world, challenge when using event stores as a source of truth.  Again, we see the problem associated with the asynchronous view of the system.  Here, no agent writing the action can prove that it is valid since another agent may have issues a similar action which hasn't yet been observed.
+
+In this paper, we will describe event stores and programmable blockchains as they both demonstrate the ideas behind Laminar.  We will also discuss some common approaches used the problems highlighted by the examples in event stores, today.  We will then introduce Laminar, the novelty of its approach, and how it can be used to more directly address the difficulties raised in the examples.  Details of the Laminar design will be discussed as well as the approach and performance implications of the mechanism it uses.  Finally, details of Laminar's interpretation of Raft consensus, some capabilities of Raft and AVM which are not used, as well as future possibilities will be discussed.
 
 
 # 2 Event stores
@@ -36,27 +37,35 @@ Event stores have become popular as message brokers but also "source of truth" d
 
 In the simplest interpretation, an event store is effectively the same as the write-ahead-log used to simplify durability requirements in most modern databases and data storage systems.  The traditional SQL or NoSQL schema of such a database can be considered a "projection" (that is, an interpretation) of all of the mutative operations ever written to this write-ahead-log.  In a traditional database, these projections are considered the source of truth, hence the log can be ephemeral.
 
+Figure 1 shows that the write-ahead-log has both an appending point and a pruning point, as the log is not long-lived.
+
 ![Traditional DB with write-ahead-log](https://raw.githubusercontent.com/wiki/jmdisher/Laminar/white-paper-images/DB_with_WAL.jpg "Traditional DB with write-ahead-log")
 *Figure 1: Tranditional database with write-ahead-log*
 
-In an event store, there is no explicit projection or schema, meaning that the write-ahead-log is the source of truth, and must be long-lived.  Individual applications or business processes define their own projections and build them from the event store's log by consuming this stream of historical data.
+In an event store, there is no explicit projection nor schema, meaning that the write-ahead-log is the source of truth, and must be long-lived.  Individual applications or business processes define their own projections and build them from the event store's log by consuming this stream of historical data.
+
+Figure 2 demonstrates this capability.  The client writes into the event store as in-order operations while an SQL store and a search cache listen for writes to this log, independently populating their respective interpretations of this common data.
 
 ![Event store with 2 projections](https://raw.githubusercontent.com/wiki/jmdisher/Laminar/white-paper-images/event_store_with_2_projections.jpg "Event store with 2 projections")
 *Figure 2: Event store with 2 projections*
 
 Scalability is primarily due to the simplicity of the abstraction provided:  A linear log of messages.  The lack of needing to impose any constraints or ensure any complex relationships are maintained means that such a system is theoretically only limited by how quickly the hardware can write bytes in a straight line, which is the best-case scenario for any data storage system or medium.  This scalability is further enhanced by not providing any kind of interpretation of the data for reading.  The messages can only be written in-order and read in-order.
 
-This is similarly where the versatility benefit arises:  The message stream must be read into a different kind of system in order to interpret it.  However, since the source of truth is the message stream, itself, there is no reason for all use-cases to use the same projection.  Therefore, different projections can be created for each purpose.  This allows high read performance for each specific use-case without impacting the performance of any other projection or the event store.  A consequence of this is that adding or removing projections and applications as needs change doesn't run the risk of impacting unrelated processes.
+This is similarly where the versatility benefit arises:  The message stream must be read into a different kind of system in order to interpret it.  However, since the source of truth is the message stream, itself, there is no reason for all use-cases to use the same projection.  Therefore, different projections can be created for each purpose.  This allows high read performance for each specific use-case without impacting the performance of any other projection or the event store, itself.  A consequence of this is that adding or removing projections and applications as needs change doesn't run the risk of impacting unrelated processes or existing projections.
 
 
 # 3 Programmable blockchains
 
 When you strip away the cryptographic signatures, the transaction batching model (blocks), and the consensus model (often Nakamoto consensus [2]), the data structure of a blockchain is similar to that of an event store.  The chain is the source of truth and is purely a list of mutative operations.  In order to determine things like the balance of an account, a projection of the blockchain must be constructed by applying each transaction to a database designed to present that kind of information.  A clear example of this is BitCoin [2] which uses the chain to ultimately track the movement of banknotes between users while knowing the balance of an account requires a projection to track the banknotes they currently possess.
 
+Figure 3 shows a heavily simplified diagram of the relationship between the BitCoin blockchain and the account balances projected by reading it.
+
 ![BitCoin projection](https://raw.githubusercontent.com/wiki/jmdisher/Laminar/white-paper-images/bitcoin.jpg "BitCoin projection")
 *Figure 3: BitCoin projection*
 
 Programmable blockchains (such as Ethereum [3] or Aion [4]) expand upon this by allowing a program (called a "smart contract" [5]) to be deployed as an account.  When a transaction transfers money or data to that account, the program is invoked to take further action.  This can involve reverting the transaction, changing program state, sending money or data to another account, or generating events which can be observed by off-chain software observing the chain for use in its own high-level projections of the actions taken by the on-chain program.
+
+Figure 4 shows the additional output of events, as well as the normal account balance projection, which can be produced by executing transactions on a programmable blockchain.  Off-chain software can listen to these events to derive their own projections of actions taken by such an on-chain program.
 
 ![Programmable blockchain projection](https://raw.githubusercontent.com/wiki/jmdisher/Laminar/white-paper-images/aion_program.jpg "Programmable blockchain projection")
 *Figure 4: Programmable blockchain projection*
@@ -70,15 +79,48 @@ Generally, the state of these programs is represented as entries in a key-value 
 
 The advantages of an event store's simplicity come with a downside, as well.  Since the event store has no schema, it can't impose any rules or validation, internally.  This means that the application must do this, itself.  However, since the point in the stream being written is always further ahead than where it is being read (arbitrarily far ahead, in fact), the application performing the write doesn't have enough information to know if the write will be valid when committed after any other in-flight messages.  There is no point in the system which both has the ability to make a decision and all the information required to make said decision.
 
+This is exactly the situation described in example 2, above.  Figure 5 illustrates the problem:  Both clients try to send the remaining balance of account A to different accounts before either of them can observe the first transfer complete.  Only once their listen cursors advance and they can read the results of these operations do they realize the violation of such a "no negative balance" constraint.
+
 ![Double-spend appearing in event store stream](https://raw.githubusercontent.com/wiki/jmdisher/Laminar/white-paper-images/double-spend_event_store.jpg "Double-spend appearing in event store stream")
 *Figure 5: Double-spend appearing in event store stream*
 
-A popular solution to this problem is stream processing.  In this approach, the stream is split into input and output streams, while an agent is put between them.  This agent executes outside the event store.  This means it has a great deal of freedom in terms of how it can transform or reject messages appearing in the input stream before writing them to the output stream.
+## 4.1 Add validation logic in all listeners
+
+A simple answer to this problem would be to apply this parameter validation in all the listeners.  In the case of example 2, this would mean that both clients, and all other projections, would need to know that the `A->C(1)` transfer is invalid and should not be applied.
+
+This approach would work and requires no change to the core system, not any further impedence to the critical write path.  It does, however, add additional complexity to all listeners, potentially even those unrelated to the check being applied.  For example, if a new projection were created to collect analytics around the size of transfers, it would also need to build an account balance projection in order to apply this check.  This is further complicated by the data being long-lived.  Since the invalid message is now part of the source of truth, all future projections or applications which may read the stream need to add a similar check.
+
+So, while simple, it has notable draw-backs.
+
+
+## 4.2 Client use a validation database
+
+Another possibility is to use a small database which stores only the information required to perform the validation and all the clients access that first.  While this sounds like it would solve the problem it introduces 2 big issues:
+
+1. This creates a bottleneck at the point of input which the event store was intended to eliminate (albeit potentially a lighter-weight one).
+1. This splits the operation into 2 operations against different systems, thus meaning they are not atomic.  It is possible to write the entire message into the database and have a different process listen for those updates and synthesize messages to event store from those, but this does get back to the problem of creating a new bottleneck.  This approach is a better fit when using the event store as a message bus, as opposed to a source of truth.
+
+
+## 4.3 Chaining event stores
+
+A solution which seems to be gaining traction is to chain event stores together.  In this case, there is a pre-validation (input) event store and a post-validation (output) event store, with a validation agent between them.
+
+This is actually a special-case of a broader event store concept called "stream processing" where the event store provides assistance in building software to process a stream for various kinds of analysis and projection building, potentially including writing to another stream (and example is Kafka streams [1])
+
+Figure 6 shows what this would look like.  The stream processor performs this validation on the incoming streams but only the output stream is read by applications.
 
 ![Filtering the double-spend with event processing](https://raw.githubusercontent.com/wiki/jmdisher/Laminar/white-paper-images/stream_processing.jpg "Filtering the double-spend with event processing")
 *Figure 6: Filtering the double-spend with event processing*
 
-While this approach does work, it does introduce additional costs.  First of all, it now requires the agent to run somewhere, increasing hardware used and adding infrastructure management burden.  Secondly, the message path now goes into a stream, is read from a stream, and is written back into a stream before it can be read by the real application, increasing observed write-to-read message latency.  Thirdly, the unrestricted nature of what this agent can do means that it may introduce the same kind of database bottleneck the system was trying to solve in the first place, as it needs to address the increasing complexity of constraints imposed by use-cases.
+This solution does work reliably but has some draw-backs:
+
+* The validated stream is now "special" in that only this agent can be allowed to write to it
+* Depending on the complexity and cost of the validating agent, this may be reintroducing the original bottleneck
+* Clients can't directly know whether their message was successful until they observe the validated stream to see if it has a copy there (since the input message always commits)
+* This still requires the addition of more infrastructure to run this agent and potentially persist its projection
+* If the state of the validating agent is ever lost, it will need to restart from scratch but not produce any events into the validated stream (as they would be duplicates)
+
+While these problems are solvable, it is still not a perfect solution.
 
 
 # 5 Laminar programmable event store
@@ -88,7 +130,7 @@ We introduce Laminar as a self-contained solution to this problem.  It has the s
 ![Laminar programmable validator design](https://raw.githubusercontent.com/wiki/jmdisher/Laminar/white-paper-images/laminar_design.jpg "Laminar programmable validator design")
 *Figure 7: Laminar programmable validator design*
 
-Laminar is a distributed state machine, in order to maintain high-availbility.  It uses Raft consensus [7] to acheive this, where the messages passing through the event stream are first-class elements of maintaining consensus.  Raft is an algorithm which allows multiple servers in a distributed to maintain a consistent state across all of them.  Laminar's interpretation of Raft is explained in greater detail in section (7).
+Laminar is a distributed state machine, in order to maintain high-availbility.  It uses Raft consensus [7] to acheive this, where the messages passing through the event stream are first-class elements of maintaining consensus.  Raft is an algorithm which allows multiple servers in a distributed system to maintain a consistent state across all of them.  Laminar's interpretation of Raft is explained in greater detail in section (7).
 
 The message dialect is restricted to only key-value PUT and DELETE messages, all organized by topic.  A topic is the logical container of a sequence of events.  Topics are explicitly created or destroyed by clients.  When creating a topic, an AVM program can be deployed to make the topic programmable.  Programmable topics are invoked when a message is marked that it can be committed, while non-programmable ones simply commit the messages.
 
@@ -114,14 +156,14 @@ The client is able to find out if the message it sent was committed as being val
 
 TOPIC_CREATE is of special importance as an AVM program and its deployment arguments can be sent as parameters to this message.  If the program is valid and its deployment routine ran successfully, then the topic is created as programmable.  If no such arguments are sent, the topic is created as non-programmable.
 
-At a high-level, the topic can be considered the logical unit of order and concurrency, within the system.  That said, the current implementation maintains a global order, across topics.
+At a high-level, the topic can be considered the logical unit of order and concurrency, within the system.  That said, the current implementation maintains a global order, across all topics.
 
-Given that topics are explicitly created and destroyed by clients, it is possible that a new topic will be created with an old name.  When this happens, the new TOPIC_CREATE is treated as the first consequence after the previous TOPIC_DESTROY within that same topic.  This means that the per-topic number assignments are not reset when a topic is destroyed.  This is done so that listeners don't need to have some other way of addressing which instance of the same named topic they mean, but instead see both of them as sequential lifetimes.
+Given that topics are explicitly created and destroyed by clients, it is possible that a new topic will be created with an old name.  When this happens, the new TOPIC_CREATE is treated as the first consequence after the previous TOPIC_DESTROY within that same topic.  This means that the per-topic message ID assignments are not reset when a topic is destroyed.  This is done so that listeners don't need to have some other way of addressing which instance of the same named topic they with to read, but instead see both of them as sequential lifetimes.
 
 
 ## 5.2 Intentions and consequences
 
-In order to keep terms clear, Laminar breaks messages into 2 types.  When a message first arrives from a client, it is put into global order as an intention.  After it has been executed, it is committed with a per-topic offset as a consequence.  Intentions are the only messages which are passed between nodes in the cluster.  Consequences are what read-only listeners receive.
+In order to keep terms clear, Laminar breaks messages into 2 types.  When a message first arrives from a client, it is put into global order and given an offset as an **intention**.  After it has been executed, it is committed with a per-topic offset as a **consequence**.  Intentions are the only messages which are passed between nodes in the cluster.  Consequences are what read-only listeners receive.
 
 Most messages have a direct mapping from intention to consequence:
 
@@ -129,12 +171,13 @@ Most messages have a direct mapping from intention to consequence:
 * `TOPIC_DESTROY`
 * `KEY_PUT`
 * `KEY_DELETE`
-* only `CONFIG_UPDATE` does not map to a consequence as it is more of a meta-message, dealing with the cluster and not its data
+
+Only `CONFIG_UPDATE` does not map to a consequence as it is more of a meta-message, dealing with the cluster and not its data.
 
 ![Non-programmable intention mappings](https://raw.githubusercontent.com/wiki/jmdisher/Laminar/white-paper-images/default_mappings.jpg "Non-programmable intention mappings")
 *Figure 9: Non-programmable intention mappings*
 
-Non-programmable topics always map any valid intention of this common set directly into the corresponding consequence.  Programmable topics, however, can produce any number of consequences, when invoked  to execute an intention (including zero).  The only consequence types which can be created by a programmable topic are KEY_PUT and KEY_DELETE.
+Non-programmable topics always map any valid intention of this common set directly into the corresponding consequence.  Programmable topics, however, can produce any number of consequences, when invoked to execute an intention (including zero).  The only consequence types which can be created by a programmable topic are KEY_PUT and KEY_DELETE.
 
 Once a consequence has been committed to a topic, it can be read by a listener.  A listener will never receive a consequence which does not originate within an intention which committed as valid.
 Intentions are always committed in the order they were received by the leader.  This means that the corresponding consequences are also committed in that order.
@@ -149,6 +192,8 @@ The client cannot perform any read operations but is told the current cluster co
 The client can send messages and wait for the message to be received by the leader or committed on the cluster.  In the case of a commit, the client will also be told if the intention committed as valid, invalid, or error.
 
 If the client is disconnected, it will attempt a reconnect to the cluster until it finds the leader.  It will then ask for the commit state of any messages it didn't see commit when previously connected.  For this reason, each message the client sends is given a per-client nonce so that it can be checked against the new leader's state, as to not re-send the same message.  Note that the server will consult its intention log for this information so there is no special client-tracking on the cluster and any client can reconnect after any amount of downtime.  This also means that messages are only received by the cluster once, no matter if there is a network interruption or a new leader, as the nonce check will avoid re-sending already-received messages.
+
+Figure 10 demonstrates this reconnect logic.  In this case, the message with client nonce 3 did commit at offset 9 but the message with nonce 4 did not.  As a result, this client will re-send the message with nonce 4.
 
 ![Mutative client reconnect](https://raw.githubusercontent.com/wiki/jmdisher/Laminar/white-paper-images/reconnect_logic.jpg "Mutative client reconnect")
 *Figure 10: Mutative client reconnect*
@@ -214,9 +259,9 @@ The results are not surprising:
 * Difference between 1 and 3 clients or nodes was greater than the difference between 3 and 5
 
 
-# 6 Case studies and performance
+# 6 Laminar solutions and performance
 
-In order to illustrate the utility of Laminar's approach, and try to isolate its performance implications, we will use some case studies to illustrate specific patterns.
+In order to illustrate the utility of Laminar's approach, and try to isolate its performance implications, we will use some examples to illustrate specific patterns.
 
 
 ## 6.1 Emulating default behaviour
@@ -240,7 +285,7 @@ This additional time can be accounted for by the added path length in calling in
 
 ## 6.2 Parameter validation
 
-A highly important example is one which solves a common pattern in the parameter validation problem:  Balance transfers between accounts such that no balance ever goes negative.
+Example 2, from the introduction, is important as it represents a real-world validation problem:  Balance transfers between accounts such that no balance ever goes negative.
 
 This is a non-trivial example, as well, as it requires that the application be designed around this approach.  Normally, this would be accomplished with stream processing and an external database so this can be considered as a key example of Laminar's alternative approach.
 
@@ -375,7 +420,7 @@ It would be possible to manage all of this execution on a background thread (or 
 
 We have demonstrated that it is possible to solve common problems within event store parameter validation by embedding validation programs directly into the execution pipeline.  Further, we have shown that this can also open up other opportunities to solving new problems within this domain via the extensibility provided by such programs.
 
-Additionally, we have shown that doing this does not require additional hardware, infrastructure management overhead, the introduction of new database bottlenecks, or substantially increase message write-to-read latency.
+Additionally, we have shown that doing this does not require additional hardware, infrastructure management overhead, or the introduction of new database bottlenecks.
 
 The performance cost in doing so was also discussed and some ideas have been proposed to further limit this overhead and improve scalability of the system.
 
