@@ -1,10 +1,6 @@
-Draft version 8.
+Draft version 9.
 
-Still required:
-
-* General improvements to wording and organization
-* Verify structure/style publication requirements
-* Acknowledgements
+Draft is considered complete and any further changes are likely to be made to adapt it for submission requirements.
 
 
 ***
@@ -58,7 +54,7 @@ This is similarly where the versatility benefit arises:  The message stream must
 
 # 3 Programmable blockchains
 
-When you strip away the cryptographic signatures, the transaction batching model (blocks), and the consensus model (often Nakamoto consensus [2]), the data structure of a blockchain is similar to that of an event store.  The chain is the source of truth and is purely a list of mutative operations.  In order to determine things like the balance of an account, a projection of the blockchain must be constructed by applying each transaction to a database designed to present that kind of information.  A clear example of this is BitCoin [2] which uses the chain to ultimately track the movement of banknotes between users while knowing the balance of an account requires a projection to track the banknotes they currently possess.
+When you strip away the cryptographic signatures, the transaction batching model (blocks), and the consensus model (often Nakamoto consensus [1]), the data structure of a blockchain is similar to that of an event store.  The chain is the source of truth and is purely a list of mutative operations.  In order to determine things like the balance of an account, a projection of the blockchain must be constructed by applying each transaction to a database designed to present that kind of information.  A clear example of this is BitCoin [1] which uses the chain to ultimately track the movement of banknotes between users while knowing the balance of an account requires a projection to track the banknotes they currently possess.
 
 Figure 3 shows a heavily simplified diagram of the relationship between the BitCoin blockchain and the account balances projected by reading it.
 
@@ -66,7 +62,7 @@ Figure 3 shows a heavily simplified diagram of the relationship between the BitC
 
 *Figure 3: BitCoin projection*
 
-Programmable blockchains (such as Ethereum [3] or Aion [4]) expand upon this by allowing a program (called a "smart contract" [5]) to be deployed as an account.  When a transaction transfers money or data to that account, the program is invoked to take further action.  This can involve reverting the transaction, changing program state, sending money or data to another account, or generating events which can be read by off-chain software observing the chain for use in its own high-level projections of the actions taken by the on-chain program.
+Programmable blockchains (such as Ethereum [2] or Aion [3]) expand upon this by allowing a program (called a "smart contract" [4]) to be deployed as an account.  When a transaction transfers money or data to that account, the program is invoked to take further action.  This can involve reverting the transaction, changing program state, sending money or data to another account, or generating events which can be read by off-chain software observing the chain for use in its own high-level projections of the actions taken by the on-chain program.
 
 Figure 4 shows the additional output of events, as well as the normal account balance projection, which can be produced by executing transactions on a programmable blockchain.  Off-chain software can listen to these events to derive their own projections of actions taken by such an on-chain program.
 
@@ -76,7 +72,7 @@ Figure 4 shows the additional output of events, as well as the normal account ba
 
 Due to the environment of public blockchains (that is, they can be used by anyone), the virtual machines running these programs can't assume that the user is well-behaved and they need to be protected against not just bugs, but also malicious transactions or denial of service attacks.  This means that they have strong requirements around determinism and deterministic execution limiting.  Not only does each node in the network need to agree on what a program did, but also on precisely what execution cost it incurred and whether this cost was over its limit.
 
-Generally, the state of these programs is represented as entries in a key-value store.  There is no theoretical limit to its size so long as it doesn't grow too quickly in a single transaction.  In the specific case of the AVM, it exposes this traditional key-value store but also uses a size-limited object graph of the application's active state [6].  This is how it maps a graph of Java objects into a compact piece of data, as opposed to requiring many small read and write operations for each invocation.
+Generally, the state of these programs is represented as entries in a key-value store.  There is no theoretical limit to its size so long as it doesn't grow too quickly in a single transaction.  In the specific case of the AVM, it exposes this traditional key-value store but also uses a size-limited object graph of the application's active state [5].  This is how it maps a graph of Java objects into a compact piece of data, as opposed to requiring many small read and write operations for each invocation.
 
 
 # 4 Difficulty in parameter validation in event stores
@@ -96,7 +92,7 @@ In this section, we will introduce some approaches which have been used or consi
 
 A simple answer to this problem would be to apply this parameter validation in all the listeners.  In the case of example 2, this would mean that both clients, and all other projections, would need to know that the `A->C(1)` transfer is invalid and should not be applied.
 
-This approach would work and requires no change to the core system, nor any further impedence to the critical write path.  It does, however, add additional complexity to all listeners, potentially even those unrelated to the check being applied.  For example, if a new projection were created to collect analytics around the size of transfers, it would also need to build an account balance projection in order to apply this check.  This is further complicated by the data being long-lived.  Since the invalid message is now part of the source of truth, all future projections or applications which may read the stream need to add a similar check.
+This approach would work and requires no change to the core system, nor any further impedance to the critical write path.  It does, however, add additional complexity to all listeners, potentially even those unrelated to the check being applied.  For example, if a new projection were created to collect analytics around the size of transfers, it would also need to build an account balance projection in order to apply this check.  This is further complicated by the data being long-lived.  Since the invalid message is now part of the source of truth, all future projections or applications which may read the stream need to add a similar check.
 
 So, while simple, it has notable draw-backs.
 
@@ -113,7 +109,7 @@ Another possibility is to use a small database which stores only the information
 
 A solution which seems to be gaining traction is to chain event stores together.  In this case, there is a pre-validation (input) event store and a post-validation (output) event store, with a validation agent between them.
 
-This is actually a special-case of a broader event store concept called "stream processing" where the event store provides assistance in building software to process a stream for various kinds of analysis and projection building, potentially including writing to another stream (an example is Kafka streams [1])
+This is actually a special-case of a broader event store concept called "stream processing" where the event store provides assistance in building software to process a stream for various kinds of analysis and projection building, potentially including writing to another stream (an example is Kafka streams [6])
 
 Figure 6 shows what this would look like.  The stream processor performs this validation on the incoming streams but only the output stream is read by applications.
 
@@ -140,7 +136,7 @@ We introduce Laminar as a self-contained solution to this problem.  It has the s
 
 *Figure 7: Laminar programmable validator design*
 
-Laminar is a distributed state machine, in order to maintain high-availbility.  It uses Raft consensus [7] to acheive this, where the messages passing through the event stream are first-class elements of maintaining consensus.  Raft is an algorithm which allows multiple servers in a distributed system to maintain a consistent state across all of them.  Laminar's interpretation of Raft is explained in greater detail in section (7).
+Laminar is a distributed state machine, in order to maintain high-availbility.  It uses Raft consensus [7] to achieve this, where the messages passing through the event stream are first-class elements of maintaining consensus.  Raft is an algorithm which allows multiple servers in a distributed system to maintain a consistent state across all of them.  Laminar's interpretation of Raft is explained in greater detail in section (7).
 
 The message dialect is restricted to only key-value PUT and DELETE messages, all organized by topic.  A topic is the logical container of a sequence of events.  Topics are explicitly created or destroyed by clients.  When creating a topic, an AVM program can be deployed to make the topic programmable.  Programmable topics are invoked when a message is marked that it can be committed, while non-programmable ones simply commit the messages.
 
@@ -150,7 +146,9 @@ Clients connecting to the cluster each have a specific usage:  Mutative clients 
 
 *Figure 8: Message flow through Laminar cluster*
 
-Nodes making up the server side of the cluster communicate with each other bi-directionally, with new data only flowing from the mutative clients, to the leader, to the followers, as Raft defines.  The reverse path is only used for acknowledgements or starting a new election to change the leader.
+Nodes making up the server side of the cluster communicate with each other bidirectionally, with new data only flowing from the mutative clients, to the leader, to the followers, as Raft defines.  The reverse path is only used for acknowledgements or starting a new election to change the leader.
+
+The reference implementation is freely available under MIT License [8].
 
 
 ## 5.1 Message dialect and topics
@@ -229,7 +227,7 @@ The Aion Virtual Machine (AVM) is normally used for executing programs on the Ai
 
 In Laminar, it is used to execute AVM programs in response to intentions being sent to topics which were created with one of these programs.
 
-A key goal of Laminar was to introduce the AVM with minimal changes.  As a result, the only change made was to change its Java version from JDK10 to JDK8, as that is the version Laminar uses.  This mostly just invovled removing some class library routines.  Beyond this, nothing was changed to embed it in Laminar.
+A key goal of Laminar was to introduce the AVM with minimal changes.  As a result, the only change made was to change its Java version from JDK10 to JDK8, as that is the version Laminar uses.  This mostly just involved removing some class library routines.  Beyond this, nothing was changed to embed it in Laminar.
 
 The embedding interface exposed by AVM is where the adaptation was applied in order to map their concepts to each other.  This means that the AVM API exposed to AVM programs was not changed, but has been re-interpreted.
 
@@ -237,7 +235,7 @@ Specifically, this means that `Blockchain.getData()` returns the key of the `KEY
 
 A `TOPIC_CREATE` message containing an AVM program will invoke the static initializer routine of the program, along with any additional initialization data sent.  If this invocation is successful, the `TOPIC_CREATE` consequence, followed by any other consequences generated by the initialization routine, will be committed to the topic's consequence stream.  If there is an error in the invocation, the `TOPIC_CREATE` will commit as error, resulting in no consequences being generated.  `TOPIC_DELETE` intentions do not invoke the AVM program.
 
-Neither `KEY_PUT` nor `KEY_DELETE` intentions sent to a programmable implicitly create any consequences.  The consequences generated in response to these intentions are entirely decided by the program.  That said, the program could choose to explicitly generate the corresponding consequences (as shown in 6.1, below).
+Neither `KEY_PUT` nor `KEY_DELETE` intentions sent to a programmable topic implicitly create any consequences.  The consequences generated in response to these intentions are entirely decided by the program.  That said, the program could choose to explicitly generate the corresponding consequences (as shown in 6.1, below).
 
 ![Flow chart of intention to consequence](https://raw.githubusercontent.com/wiki/jmdisher/Laminar/white-paper-images/intention_lifecycle.jpg "Flow chart of intention to consequence")
 
@@ -293,7 +291,7 @@ This test (`PerfWriteEmulated`) is similar to (5.6), running 10,000 small PUT op
 
 *Figure 13: Programmable PUT performance*
 
-This data has a very similar shape to the one seen in (5.6) but the per-message time is around 3 times higher for the programmable case.
+This data has a very similar shape to the one seen in (5.6) but the per-message time is roughly 3 times what it was for the programmable case.
 
 ![Programmable versus default PUT comparison](https://raw.githubusercontent.com/wiki/jmdisher/Laminar/white-paper-images/perf_comparison.jpg "Programmable versus default PUT comparison")
 
@@ -326,7 +324,7 @@ For completeness, some data was collected around the effectiveness of the `Accou
 
 *Figure 16: Account validation failure rates*
 
-The graph shows the best/worst/average number of failed attempts which 1 of the 7 clients experienced while it tried to perform 12 transfers.  This demonstrates that there is a high transfer retry rate when more clients than the cache can handle are aggressively trying to make transfers.  It implies that such an algorithm should be tuned to use a cache closely aligned with its expectation of concurrent access.
+The graph in figure 16 shows the best/worst/average number of failed attempts which 1 of the 7 clients experienced while it tried to perform 12 transfers.  This demonstrates that there is a high transfer retry rate when more clients than the cache can handle are aggressively trying to make transfers.  It implies that such an algorithm should be tuned to use a cache closely aligned with its expectation of concurrent access.
 
 This approach, while similar to using an external projection database in stream processing (4.3), differs in 2 key ways:
 
@@ -424,7 +422,7 @@ Enabling concurrent execution would require modifying the AVM to handle the non-
 
 ## 8.3 Unbounded programmable storage
 
-AVM currently limits the size of the object graphs of its programs, as part of its execution limiting mechanism (originally used for denial-of-service protection on a public blockchain).  Additionally, it does include some experimental support for loading the object graph lazily, not requiring the entire graph to be read or written at once for each invocation.
+AVM currently limits the size of the object graphs of its programs as part of its execution limiting mechanism (originally used for denial-of-service protection on a public blockchain).  Additionally, it does include some experimental support for loading the object graph lazily, not requiring the entire graph to be read or written at once for each invocation.
 
 This restriction could theoretically be lifted, in Laminar, and the lazy graph loading functionality could be completed in order to allow unbounded object graphs to be used by these programs.  This would enable the creation of actual databases or other complex data management systems, directly on the execution layer of the distributed system.  This would make Laminar into more of a generalized runtime environment, as opposed to strictly an event store.
 
@@ -461,19 +459,25 @@ Additionally, we have shown that doing this does not require additional hardware
 The performance cost in doing so was also discussed and some ideas have been proposed to further limit this overhead and improve scalability of the system.
 
 
+# 10 Acknowledgements
+
+Valuable feedback and suggestions surrounding overall structure, content, and approach was provided by Shidokht Hejazi, Alexandra Roatis, and Nick Nadeau.
+
+
 # References
 
-[1] Apache Kafka Streams documentation.  https://kafka.apache.org/documentation/streams/
+[1] S. Nakamoto.  Bitcoin: A Peer-to-Peer Electronic Cash System.  https://bitcoin.org/bitcoin.pdf
 
-[2] S. Nakamoto.  Bitcoin: A Peer-to-Peer Electronic Cash System.  https://bitcoin.org/bitcoin.pdf
+[2] V. Buterin.  A Next-Generation Smart Contract and Decentralized Application Platform.  https://ethereum.org/en/whitepaper/, 2013
 
-[3] V. Buterin.  A Next-Generation Smart Contract and Decentralized Application Platform.  https://ethereum.org/en/whitepaper/, 2013
+[3] M. Spoke et al.  Aion:  The third-generation blockchain network.  https://whitepaperdatabase.com/aion-aion-whitepaper/, 2017
 
-[4] M. Spoke et al.  Aion:  The third-generation blockchain network.  https://whitepaperdatabase.com/aion-aion-whitepaper/, 2017
+[4] Smart Contracts.  https://ethereum.org/en/learn/#smart-contracts
 
-[5] Smart Contracts.  https://ethereum.org/en/learn/#smart-contracts
+[5] Hybrid Storage.  https://developer.theoan.com/docs/custom-kits/fundamentals/writing-contracts/hybrid-storage
 
-[6] Hybrid Storage.  https://developer.theoan.com/docs/custom-kits/fundamentals/writing-contracts/hybrid-storage
+[6] Apache Kafka Streams documentation.  https://kafka.apache.org/documentation/streams/
 
 [7] O. Ongaro and J. Ousterhout.  In Search of an Understandable Consensus Algorithm (Extended Version).  https://raft.github.io/raft.pdf
 
+[8] Laminar source code.  https://github.com/jmdisher/Laminar/
