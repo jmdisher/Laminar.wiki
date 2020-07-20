@@ -1,4 +1,4 @@
-Draft version 9.
+Draft version 10.
 
 Draft is considered complete and any further changes are likely to be made to adapt it for submission requirements.
 
@@ -223,7 +223,7 @@ While a listener connected to the leader will see a consequence commit before on
 
 ## 5.5 Embedded Aion Virtual Machine
 
-The Aion Virtual Machine (AVM) is normally used for executing programs on the Aion blockchain.  It allows standard Java programs to run on the blockchain by creating a deterministic and execution-bounded environment with a restricted class library.
+The Aion Virtual Machine (AVM) [9] is normally used for executing programs on the Aion blockchain.  It allows standard Java programs to run on the blockchain by creating a deterministic and execution-bounded environment with a restricted class library.
 
 In Laminar, it is used to execute AVM programs in response to intentions being sent to topics which were created with one of these programs.
 
@@ -481,3 +481,5 @@ Valuable feedback and suggestions surrounding overall structure, content, and ap
 [7] O. Ongaro and J. Ousterhout.  In Search of an Understandable Consensus Algorithm (Extended Version).  https://raft.github.io/raft.pdf
 
 [8] Laminar source code.  https://github.com/jmdisher/Laminar/
+
+[9] Aion Virtual Machine source code.  https://github.com/aionnetwork/AVM
